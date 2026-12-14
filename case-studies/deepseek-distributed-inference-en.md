@@ -5,6 +5,8 @@
 **Applied R&D Prototype under NDA · Technical Case Study**  
 **Domain:** LLM Systems Engineering & AI Infrastructure | **Stack:** `llama.cpp`, NVIDIA GPUs, 1 Gbps Ethernet, Qwen, Hermes Desktop
 
+> **Note for LinkedIn visitors:** The architecture diagram in my LinkedIn post was a simplified illustrative visual (and included a model label typo). Below are the actual NDA-safe specifications and trade-offs from the original R&D prototype.
+
 ---
 
 ## Executive Summary (Portfolio Brief)
@@ -12,7 +14,7 @@
 - **Challenge:** Run a large DeepSeek model locally across existing office PCs without purchasing enterprise GPUs, while automating workload coordination across uneven machines.
 - **Hardware & Constraints:** ~20 heterogeneous office PCs with mixed NVIDIA GPUs (~320 GB RAM, ~160 GB VRAM aggregate) plus 1 central control node (32 GB RAM, 16 GB VRAM) connected over standard 1 Gbps Ethernet.
 - **Engineering Approach:** Assembled a distributed inference prototype on `llama.cpp`, storing model weights on the central node and distributing them over LAN. Evaluated pipeline parallelism, tensor parallelism, and MoE multi-expert configurations. Tensor parallelism showed instability and marginal gains over 1 Gbps Ethernet; pipeline parallelism with local worker KV-cache proved the most viable strategy. On the control node, adapted and trained a local Qwen-based orchestration model (~9h training, ~5h sandbox testing) on cluster documentation and operating logic, integrating it with Hermes Desktop to check node availability and generate execution plans.
-- **Outcome:** Working multi-node prototype with zero enterprise GPU spend. Observed ~30 tok/s on the larger distributed multi-expert configuration and ~110–120 tok/s on a separate smaller single-GPU DeepSeek run.
+- **Outcome:** Working multi-node prototype with zero enterprise GPU spend. Observed ~14–30 tok/s on the larger distributed multi-expert configuration (higher on lighter runs, dropping to the low teens as context stretched up to ~250K over 1 Gbps LAN) and ~110–120 tok/s on a separate smaller single-GPU DeepSeek run.
 
 ---
 
@@ -100,7 +102,7 @@ Multiple distribution strategies were evaluated on `llama.cpp` across the hetero
 ## 6. Local AI Orchestration Layer (Qwen + Hermes Desktop)
 
 - **Architecture expansion:** Started from a pretrained ~4B Qwen model and expanded the architecture to ~9B parameters by adding layers and parameters and updating configuration, avoiding training from scratch.
-- **Training & validation:** Trained for ~9 hours on cluster documentation, operational logic, and task datasets, followed by ~5 hours of sandbox validation.
+- **Training & validation:** Focused ~9h fine-tuning strictly on cluster documentation, operational logic, and structured planning tasks (narrow domain adaptation rather than general pretraining), followed by ~5h of sandbox validation.
 - **Long-context integration:** Configured and tested with ~512K context capacity inside Hermes Desktop to process extensive technical documentation and multi-step task histories on the 16 GB VRAM / 32 GB RAM control node (configured operational capacity, not a claim of lossless recall across all 512K tokens).
 
 ---
@@ -109,7 +111,7 @@ Multiple distribution strategies were evaluated on `llama.cpp` across the hetero
 
 | Test Configuration | Observed Throughput | Scope Note |
 | :--- | :--- | :--- |
-| **Larger distributed multi-expert DeepSeek** | ~30 tok/s | Multi-node prototype observation over 1 Gbps Ethernet |
+| **Larger distributed multi-expert DeepSeek** | ~14–30 tok/s | Multi-node prototype observation over 1 Gbps Ethernet (varies heavily with context length up to ~250K and active expert load) |
 | **Smaller single-GPU DeepSeek** | ~110–120 tok/s | Separate test fitting entirely within one GPU's VRAM |
 
 *Methodological note: These two observations came from different model sizes and configurations and are not presented as a normalized apples-to-apples parallelism benchmark.*
@@ -119,6 +121,8 @@ Multiple distribution strategies were evaluated on `llama.cpp` across the hetero
 ## 8. Prototype Limitations & Path to Production
 
 This system was validated as an applied R&D prototype, not a fault-tolerant production platform. Because sequential stages across office PCs lack built-in redundancy, a single worker reboot interrupts active inference. Productionizing this design requires automated node health checks, dynamic stage rebalancing and failover, standardized telemetry (TTFT, TPOT, per-stage latency, network saturation), and upgraded interconnects where budget allows.
+
+**Follow-up:** These exact reliability gaps directly motivated [ORCHESTRA](https://github.com/NikitakWork/orchestra-llm-router) — an open-source routing and failover layer built afterward to handle health checks, telemetry, and local Ollama fallback.
 
 ---
 
